@@ -542,23 +542,27 @@
 
 <script>
 // ── Seminardaten ────────────────────────────────────────────────────────────
+// Ausgelagert nach data/seminare.json (vorher hartcodiertes Array), damit sich
+// Szenarien — z. B. eine ungleiche Verteilung mit Kapazitätsüberschreitung bei
+// einzelnen Seminaren — ohne Code-Änderung durchspielen lassen. `MODULE` bleibt
+// eine `const` und wird nach dem Laden in-place befüllt (nie neu zugewiesen),
+// damit bestehende Referenzen (z. B. im Test-Harness) gültig bleiben.
 // pdf: false bildet den Fall "keine Beschreibung hinterlegt" ab (US-003 AK5).
-const MODULE = [
-  { id: 'ml-ki',  nr: 'PS-01', name: 'Machine Learning in der Praxis',    prof: 'Prof. Dr. Haubner', cp: '5 CP', sem: '4. / 6. Sem.', pdf: true,  desc: 'Grundlagen überwachten und unüberwachten Lernens, neuronale Netze, Python/scikit-learn. Schwerpunkt auf praktischer Umsetzung realer Datensätze.', vor: 'Grundkenntnisse Python, Mathematik 1 und 2', pruef: 'Projektarbeit mit Abschlusspräsentation' },
-  { id: 'web',    nr: 'PS-02', name: 'Cloud-native Softwareentwicklung',   prof: 'Prof. Dr. Koch',    cp: '5 CP', sem: '4. / 6. Sem.', pdf: true,  desc: 'Moderne Frontend-Frameworks, REST- und GraphQL-APIs, Cloud-Deployment auf AWS/Azure, CI/CD-Pipelines und Container-Orchestrierung.', vor: 'Programmierung 1 und 2, Grundlagen Netzwerke', pruef: 'Projektarbeit im Team, Code-Review als Teilleistung' },
-  { id: 'db',     nr: 'PS-03', name: 'Datenbanken und Big Data',           prof: 'Prof. Dr. Braun',   cp: '5 CP', sem: '4. / 6. Sem.', pdf: true,  desc: 'Query-Optimierung, verteilte Datenbanken, NoSQL-Systeme (MongoDB, Redis), Datenbankdesign für Hochlastsysteme.', vor: 'Datenbanken 1', pruef: 'Projektarbeit mit schriftlicher Ausarbeitung' },
-  { id: 'sec',    nr: 'PS-04', name: 'IT-Sicherheit und Compliance',       prof: 'Prof. Dr. Fischer', cp: '5 CP', sem: '4. / 6. Sem.', pdf: true,  desc: 'Angriffsvektoren und Gegenmaßnahmen, DSGVO-konforme Systementwicklung, Penetrationstests, Security by Design.', vor: 'Grundlagen Netzwerke und Betriebssysteme', pruef: 'Praktischer Teil plus mündliche Prüfung' },
-  { id: 'agile',  nr: 'PS-05', name: 'Agile Softwareentwicklung',          prof: 'Prof. Dr. Schmidt', cp: '5 CP', sem: '4. / 6. Sem.', pdf: true,  desc: 'Scrum und Kanban in der Praxis, teambasiertes Semesterprojekt mit echtem Product Backlog, Retrospektiven und Demos.', vor: 'Software Engineering 1', pruef: 'Teamprojekt, bewertet über Sprint-Reviews' },
-  { id: 'entre',  nr: 'PS-06', name: 'Digital Entrepreneurship',           prof: 'Prof. Dr. Weber',   cp: '5 CP', sem: '4. / 6. Sem.', pdf: true,  desc: 'Geschäftsmodelle für digitale Produkte, Lean Startup, MVP-Entwicklung, Pitching und Finanzierungsgrundlagen.', vor: 'Keine besonderen Voraussetzungen', pruef: 'Businessplan und Pitch vor einer Jury' },
-  { id: 'qa',     nr: 'PS-07', name: 'Software Quality Engineering',       prof: 'Prof. Dr. Meier',   cp: '5 CP', sem: '4. / 6. Sem.', pdf: true,  desc: 'Teststrategie, TDD/BDD, automatisierte Tests, Code-Reviews, statische Analyse und kontinuierliche Qualitätssicherung.', vor: 'Programmierung 2, Software Engineering 1', pruef: 'Projektarbeit mit Testsuite als Abgabe' },
-  { id: 'pm',     nr: 'PS-08', name: 'IT-Projektmanagement in der Praxis', prof: 'Prof. Dr. Müller',  cp: '5 CP', sem: '4. / 6. Sem.', pdf: false, desc: 'Klassisches und agiles Projektmanagement, Risikoanalyse, Ressourcenplanung, Zertifizierungsgrundlagen (IPMA/PMP).', vor: 'Keine besonderen Voraussetzungen', pruef: 'Schriftliche Ausarbeitung' },
-];
+const MODULE = [];
+const state = {};
+
+// Wird von allen Einstiegspunkten, die MODULE/state brauchen, zuerst abgewartet
+// (aktuell: handleLogin). Fehler bewusst sichtbar lassen statt zu verschlucken.
+const dataReady = fetch('data/seminare.json')
+  .then(r => r.json())
+  .then(data => {
+    MODULE.push(...data);
+    MODULE.forEach(m => { state[m.id] = null; });
+  });
 
 const RANK_LABEL = { 1: 'Erstwunsch', 2: 'Zweitwunsch', 3: 'Drittwunsch' };
 const RANK_CLASS = { 1: 'r1', 2: 'r2', 3: 'r3' };
 
-const state = {};
-MODULE.forEach(m => { state[m.id] = null; });
 let listBuilt   = false;
 let summaryOpen = true;
 let currentUser = null;
@@ -608,7 +612,7 @@ function showScreen(name) {
 }
 
 // ── Login ──────────────────────────────────────────────────────────────────
-function handleLogin(e) {
+async function handleLogin(e) {
   e.preventDefault();
   const sNr   = document.getElementById('sNummer').value.trim();
   const pass  = document.getElementById('passwort').value;
@@ -622,6 +626,7 @@ function handleLogin(e) {
   currentUser = normalised.toUpperCase();
   document.getElementById('userDisplay').textContent       = currentUser;
   document.getElementById('userDisplayStatus').textContent = currentUser;
+  await dataReady;
   if (!listBuilt) { buildList(); listBuilt = true; }
   routeAfterLogin();
 }
