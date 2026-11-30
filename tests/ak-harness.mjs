@@ -33,12 +33,23 @@ globalThis.setTimeout=()=>0; globalThis.clearTimeout=()=>{};
 globalThis.window={innerWidth:1400,addEventListener(){}};
 globalThis.URLSearchParams=URLSearchParams;
 
+// MODULE/STUDENTS/MODULE_SHORT/KAPAZITAET kommen jetzt per fetch() aus
+// prototyp/data/*.json statt aus hartcodierten Arrays. Im Harness gibt es
+// keinen Browser und keinen Server — fetch liest stattdessen synchron von
+// der Platte, relativ zu ROOT (= prototyp/), exakt wie der echte fetch-Call
+// im Markup relativ zur HTML-Datei aufloesen wuerde.
+globalThis.fetch = (url) => {
+  const text = fs.readFileSync(path.join(ROOT, url), 'utf8');
+  return Promise.resolve({ json: async () => JSON.parse(text) });
+};
+
 const js=f=>[...fs.readFileSync(ROOT+f,'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]).join('\n');
 
 const stud=new Function(js('index.html')+`
   return { store, saveStore, statusOf, handleSubmit, renderStatus, editBewerbung, assign,
-           byRank, state, MODULE, buildList, openPdf,
+           byRank, state, MODULE, buildList, openPdf, dataReady,
            setUser:u=>{currentUser=u;}, getUser:()=>currentUser };`)();
+await stud.dataReady;
 
 let pass=0,fail=0;
 const ok=(c,m)=>{c?(pass++,console.log('  OK   '+m)):(fail++,console.log('  FAIL '+m));};
@@ -87,7 +98,8 @@ stud.assign('web',1);stud.assign('ml-ki',2);stud.assign('entre',3);
 el('motivText').value='Ich habe bereits ein Projekt auf AWS realisiert.';
 stud.handleSubmit();
 const admin=new Function(js('admin.html')+`
-  return { roster, store, changeZuordnung, handleVeroeffentlichen, belegung };`)();
+  return { roster, store, changeZuordnung, handleVeroeffentlichen, belegung, dataReady };`)();
+await admin.dataReady;
 let r=admin.roster();
 const eigene=r.find(x=>x.sNr==='S88618');
 ok(!!eigene,'eingereichte Bewerbung erscheint in der Verwaltung');
@@ -122,14 +134,16 @@ ok(!el('statusEditBtn').classList.contains('hide'),'Bearbeiten wieder moeglich')
 
 console.log('\n── Leerzustand (US-002 AK6) ──');
 globalThis.location={search:'?leer=1'};
-const leer=new Function(js('index.html')+`return { buildList };`)();
+const leer=new Function(js('index.html')+`return { buildList, dataReady };`)();
+await leer.dataReady;
 leer.buildList();
 ok(el('moduleList').innerHTML.includes('keine Projektseminare angeboten'),'Leerzustand wird gerendert');
 ok(el('submitBtn').disabled===true,'Einreichen ist gesperrt');
 
 console.log('\n── PDF (US-003) ──');
 globalThis.location={search:''};
-const pdf=new Function(js('index.html')+`return { openPdf };`)();
+const pdf=new Function(js('index.html')+`return { openPdf, dataReady };`)();
+await pdf.dataReady;
 pdf.openPdf('ml-ki');
 ok(el('pdfBody').innerHTML.includes('Voraussetzungen'),'Beschreibung wird angezeigt (AK3)');
 ok(el('pdfTitle').textContent==='Machine Learning in der Praxis','richtige Zuordnung Datei zu Seminar (AK2)');
@@ -142,7 +156,8 @@ ok(el('pdfDownloadBtn').classList.contains('hide'),'kein Download-Button ohne Da
 // ───────────────────────── Verwaltungsansicht ─────────────────────────
 const adm = new Function(admSrc + `
   return { roster, belegung, store, saveStore, changeZuordnung, handleVeroeffentlichen,
-           handleReset, renderAll, STUDENTS, MODULE_SHORT, KAPAZITAET };`)();
+           handleReset, renderAll, STUDENTS, MODULE_SHORT, KAPAZITAET, dataReady };`)();
+await adm.dataReady;
 adm.handleReset();
 
 console.log('\n── Admin: Ausgangszustand ──');
@@ -152,7 +167,7 @@ ok(ar.every(x=>x.vorschlag), 'jede Bewerbung hat einen KI-Vorschlag');
 ok(ar.every(x=>x.zugewiesen===x.vorschlag), 'ohne Override = Vorschlag');
 const bel0 = adm.belegung(ar);
 ok(Object.values(bel0).reduce((a,b)=>a+b,0)===22, 'Belegung summiert auf 22');
-ok(Object.values(bel0).every(v=>v<=adm.KAPAZITAET), `keine Überbelegung im Startzustand (max ${Math.max(...Object.values(bel0))}/${adm.KAPAZITAET})`);
+ok(Object.entries(bel0).every(([id,v])=>v<=adm.KAPAZITAET[id]), `keine Überbelegung im Startzustand (max ${Math.max(...Object.values(bel0))})`);
 
 console.log('\n── Admin: Rang-Berechnung ──');
 const s77 = ar.find(x=>x.sNr==='S77212');
@@ -170,16 +185,16 @@ ok(adm.belegung(ar)['entre']===bel0['entre']+1, 'neue Belegung steigt');
 
 console.log('\n── Admin: Kapazitaetsgrenze (US-009 AK7) ──');
 // entre kuenstlich bis Kapazitaet fuellen
-const frei = adm.KAPAZITAET - adm.belegung(adm.roster())['entre'];
+const frei = adm.KAPAZITAET['entre'] - adm.belegung(adm.roster())['entre'];
 const kandidaten = adm.roster().filter(x=>x.zugewiesen!=='entre').slice(0,frei);
 kandidaten.forEach(k=>adm.changeZuordnung(k.sNr,'entre',null));
-ok(adm.belegung(adm.roster())['entre']===adm.KAPAZITAET, `entre ist voll (${adm.KAPAZITAET})`);
+ok(adm.belegung(adm.roster())['entre']===adm.KAPAZITAET['entre'], `entre ist voll (${adm.KAPAZITAET['entre']})`);
 logs=[];
 const opfer = adm.roster().find(x=>x.zugewiesen!=='entre');
 adm.changeZuordnung(opfer.sNr,'entre',null);
 ok(adm.roster().find(x=>x.sNr===opfer.sNr).zugewiesen!=='entre', 'Zuordnung ueber Kapazitaet wird abgelehnt');
 ok(logs.some(l=>l.startsWith('ALERT')), 'Ablehnung wird dem Nutzer gemeldet');
-ok(adm.belegung(adm.roster())['entre']===adm.KAPAZITAET, 'Kapazitaet bleibt eingehalten');
+ok(adm.belegung(adm.roster())['entre']===adm.KAPAZITAET['entre'], 'Kapazitaet bleibt eingehalten');
 
 console.log('\n── Admin: "nicht zugeteilt" ──');
 adm.changeZuordnung('S83441','',null);
